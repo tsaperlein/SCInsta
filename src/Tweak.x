@@ -41,7 +41,10 @@ BOOL dmVisualMsgsViewedButtonEnabled = false;
         @"enable_notes_customization": @(YES),
         @"custom_note_themes": @(YES),
         @"disable_auto_unmuting_reels": @(YES),
-        @"doom_scrolling_reel_count": @(1)
+        @"doom_scrolling_reel_count": @(1),
+        @"liquid_glass_buttons": @(YES),
+        @"liquid_glass_surfaces": @(YES),
+        @"hide_hints": @(YES)
     };
     [[NSUserDefaults standardUserDefaults] registerDefaults:sciDefaults];
     
@@ -51,6 +54,20 @@ BOOL dmVisualMsgsViewedButtonEnabled = false;
     }
     else {
         [[NSUserDefaults standardUserDefaults] setValue:@(NO) forKey:@"instagram.override.project.lucent.navigation"];
+    }
+
+    Class lgHelperCls = objc_getClass("_TtC29IGLiquidGlassExperimentHelper39IGLiquidGlassNavigationExperimentHelper");
+    if (lgHelperCls && [lgHelperCls respondsToSelector:@selector(shared)]) {
+        id helper = [lgHelperCls performSelector:@selector(shared)];
+        if (helper && [helper respondsToSelector:@selector(overrideIsEnabled:)]) {
+            NSMethodSignature *sig = [helper methodSignatureForSelector:@selector(overrideIsEnabled:)];
+            NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
+            BOOL enabled = [SCIUtils getBoolPref:@"liquid_glass_buttons"];
+            [inv setTarget:helper];
+            [inv setSelector:@selector(overrideIsEnabled:)];
+            [inv setArgument:&enabled atIndex:2];
+            [inv invoke];
+        }
     }
 
     return %orig;
@@ -108,6 +125,40 @@ BOOL dmVisualMsgsViewedButtonEnabled = false;
 }
 - (_Bool)isLiquidGlassAlertDialogEnabled {
     return [SCIUtils liquidGlassEnabledBool:%orig];
+}
+- (_Bool)isLiquidGlassIconBarButtonEnabled {
+    return [SCIUtils liquidGlassEnabledBool:%orig];
+}
+%end
+
+%hook _TtC13IGLiquidGlass13IGLiquidGlass
++ (_Bool)isEnabled {
+    if ([SCIUtils getBoolPref:@"liquid_glass_buttons"]) {
+        return YES;
+    }
+    return %orig;
+}
+%end
+
+%hook _TtC29IGLiquidGlassExperimentHelper39IGLiquidGlassNavigationExperimentHelper
+- (_Bool)isEnabled {
+    if ([SCIUtils getBoolPref:@"liquid_glass_buttons"]) {
+        return YES;
+    }
+    return %orig;
+}
+- (_Bool)isDefaultValueSet {
+    if ([SCIUtils getBoolPref:@"liquid_glass_buttons"]) {
+        return YES;
+    }
+    return %orig;
+}
+- (void)overrideIsEnabled:(_Bool)arg1 {
+    if ([SCIUtils getBoolPref:@"liquid_glass_buttons"]) {
+        %orig(YES);
+        return;
+    }
+    %orig(arg1);
 }
 %end
 
