@@ -1,4 +1,5 @@
 #import <substrate.h>
+#import <dlfcn.h>
 #import "InstagramHeaders.h"
 #import "Tweak.h"
 #import "Utils.h"
@@ -49,11 +50,20 @@ BOOL dmVisualMsgsViewedButtonEnabled = false;
     [[NSUserDefaults standardUserDefaults] registerDefaults:sciDefaults];
     
     // Override instagram defaults
-    if ([SCIUtils getBoolPref:@"liquid_glass_buttons"]) {
-        [[NSUserDefaults standardUserDefaults] setValue:@(YES) forKey:@"instagram.override.project.lucent.navigation"];
-    }
-    else {
-        [[NSUserDefaults standardUserDefaults] setValue:@(NO) forKey:@"instagram.override.project.lucent.navigation"];
+    BOOL lgEnabled = [SCIUtils getBoolPref:@"liquid_glass_buttons"];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setValue:@(lgEnabled) forKey:@"instagram.override.project.lucent.navigation"];
+    [defaults setBool:lgEnabled forKey:@"ig_ios_igds_lucent_m1"];
+    [defaults setBool:lgEnabled forKey:@"is_tab_bar_dynamic_size_enabled"];
+    [defaults setBool:lgEnabled forKey:@"liquid_glass_enabled"];
+
+    // Set Swift static global IGLiquidGlass.isEnabled directly if exported
+    bool *(*igLGIsEnabledAddr)(void) = (bool *(*)(void))dlsym(RTLD_DEFAULT, "$s13IGLiquidGlassAAC9isEnabledSbvau");
+    if (igLGIsEnabledAddr) {
+        bool *flagPtr = igLGIsEnabledAddr();
+        if (flagPtr) {
+            *flagPtr = lgEnabled ? true : false;
+        }
     }
 
     Class lgHelperCls = objc_getClass("_TtC29IGLiquidGlassExperimentHelper39IGLiquidGlassNavigationExperimentHelper");
@@ -62,10 +72,9 @@ BOOL dmVisualMsgsViewedButtonEnabled = false;
         if (helper && [helper respondsToSelector:@selector(overrideIsEnabled:)]) {
             NSMethodSignature *sig = [helper methodSignatureForSelector:@selector(overrideIsEnabled:)];
             NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
-            BOOL enabled = [SCIUtils getBoolPref:@"liquid_glass_buttons"];
             [inv setTarget:helper];
             [inv setSelector:@selector(overrideIsEnabled:)];
-            [inv setArgument:&enabled atIndex:2];
+            [inv setArgument:&lgEnabled atIndex:2];
             [inv invoke];
         }
     }
@@ -129,7 +138,52 @@ BOOL dmVisualMsgsViewedButtonEnabled = false;
 - (_Bool)isLiquidGlassIconBarButtonEnabled {
     return [SCIUtils liquidGlassEnabledBool:%orig];
 }
+- (_Bool)isLiquidGlassToggleEnabled {
+    return [SCIUtils liquidGlassEnabledBool:%orig];
+}
 %end
+
+// Bypass client-side "Update your app to keep calling" interstitial
+%hook _TtC18IGRTCUpgradePolicy18IGRTCUpgradePolicy
++ (void)showUpgradePolicyIfNeededWithUserSession:(id)arg1
+                                        isMetaAI:(_Bool)arg2
+                                   isOngoingCall:(_Bool)arg3
+                                   continueBlock:(void (^)(void))continueBlock {
+    if (continueBlock) {
+        continueBlock();
+    }
+}
+%end
+
+%hook _TtC18IGRTCUpgradePolicy29IGRTCUpgradePolicyBottomSheet
++ (void)showRTCUpgradePolicySoftNudgeBottomSheetWithUserSession:(id)arg1
+                                                       isMetaAI:(_Bool)arg2
+                                        notNowCompletionHandler:(void (^)(void))notNowCompletionHandler {
+    if (notNowCompletionHandler) {
+        notNowCompletionHandler();
+    }
+}
+%end
+
+// Apply Liquid Glass overrides as early as possible before IGTabBarController initializes
+%ctor {
+    %init;
+    BOOL lgEnabled = [[NSUserDefaults standardUserDefaults] objectForKey:@"liquid_glass_buttons"] == nil
+        ? YES
+        : [[NSUserDefaults standardUserDefaults] boolForKey:@"liquid_glass_buttons"];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setBool:lgEnabled forKey:@"ig_ios_igds_lucent_m1"];
+    [defaults setBool:lgEnabled forKey:@"is_tab_bar_dynamic_size_enabled"];
+    [defaults setBool:lgEnabled forKey:@"liquid_glass_enabled"];
+
+    bool *(*igLGIsEnabledAddr)(void) = (bool *(*)(void))dlsym(RTLD_DEFAULT, "$s13IGLiquidGlassAAC9isEnabledSbvau");
+    if (igLGIsEnabledAddr) {
+        bool *flagPtr = igLGIsEnabledAddr();
+        if (flagPtr) {
+            *flagPtr = lgEnabled ? true : false;
+        }
+    }
+}
 
 %hook _TtC13IGLiquidGlass13IGLiquidGlass
 + (_Bool)isEnabled {
